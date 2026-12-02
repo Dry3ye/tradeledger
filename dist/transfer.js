@@ -1,4 +1,4 @@
-const columns = ['id','date','symbol','direction','account','session','setup','pnl','mistake','notes','entry','stop','target'];
+const columns = ['id','date','symbol','direction','account','session','setup','pnl','mistake','notes','entry','stop','target','riskUsd'];
 const required = ['date','symbol','direction','account','session','setup','pnl'];
 const sessions = ['London','New York','Asia','Other'];
 
@@ -39,7 +39,7 @@ function writeCSV(trades) {
 function validateImport(text, existing) {
   const [head, ...records] = readCSV(text);
   if (!head || !records.length) throw Error('Add at least one trade below the header row.');
-  const header = head.map(s => s.trim().toLowerCase());
+  const header = head.map(s => columns.find(k => k.toLowerCase() === s.trim().toLowerCase()) ?? s.trim());
   if (new Set(header).size !== header.length) throw Error('Column names must be unique.');
   const missing = required.filter(k => !header.includes(k));
   if (missing.length) throw Error('Missing columns: '+missing.join(', ')+'.');
@@ -62,9 +62,9 @@ function validateImport(text, existing) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(trade.date) || new Date(trade.date+'T00:00:00Z').toJSON()?.slice(0,10) !== trade.date) throw Error('Date must be a valid YYYY-MM-DD.');
       if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(trade.pnl) || !Number.isFinite(Number(trade.pnl))) throw Error('P&L must be a finite number in USD.');
       trade.pnl = Number(trade.pnl);
-      for (const field of ['entry','stop','target']) {
+      for (const field of ['entry','stop','target','riskUsd']) {
         if (!trade[field]) { delete trade[field]; continue; }
-        if (!/^\d*\.?\d+$/.test(trade[field]) || !Number.isFinite(Number(trade[field])) || Number(trade[field]) <= 0) throw Error(field+' price must be a positive number.');
+        if (!/^\d*\.?\d+$/.test(trade[field]) || !Number.isFinite(Number(trade[field])) || Number(trade[field]) <= 0) throw Error((field === 'riskUsd' ? 'Initial risk in USD' : field+' price')+' must be a positive number.');
         trade[field] = Number(trade[field]);
       }
       trade.direction = ['Long','Short'].find(s => s.toLowerCase() === trade.direction.toLowerCase());
