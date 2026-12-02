@@ -1,3 +1,4 @@
+import {mountScreenshots} from './screenshots.js';
 import {renderDaybook} from './daybook.js';
 import {renderExplorer} from './explorer.js';
 import {renderRiskLab} from './risklab.js';
@@ -44,6 +45,39 @@ function draw(){
   if(tab===6)renderReports($('#data'),ts);
 }
 document.body.addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.tab!==undefined||b.id==='all'){tab=b.id==='all'?1:Number(b.dataset.tab);draw()}if(b.id==='new'||b.dataset.edit)form(trades().find(t=>t.id===b.dataset.edit))});
-function form(t){editing=t?.id;const f=$('#entry');let defs=[['date','Close date','date'],['symbol','Market','text'],['direction','Direction',['Long','Short']],['account','Account','text'],['session','Session',['London','New York','Asia','Other']],['setup','Setup','text'],['pnl','Realized net P&L (USD)','number'],['entry','Entry price (optional)','number'],['riskUsd','Initial risk in USD (optional)','number'],['stop','Stop price (optional)','number'],['target','Target price (optional)','number'],['mistake','Mistake tag (optional)','text']];f.querySelector('.fields').innerHTML=defs.map(([n,l,type])=>'<label>'+l+(Array.isArray(type)?'<select name="'+n+'">'+type.map(v=>'<option>'+v+'</option>').join('')+'</select>':'<input name="'+n+'" type="'+type+'" '+(n==='pnl'?'step=".01" ':n==='riskUsd'?'step=".01" min=".01" ':type==='number'?'step="any" min="0" ':'')+(['mistake','riskUsd','entry','stop','target'].includes(n)?'':'required')+'>')+'</label>').join('');for(const [n] of defs)if(t)f.elements[n].value=t[n]??'';if(!t)f.elements.date.value=new Date().toISOString().slice(0,10);f.elements.notes.value=t?.notes||'';f.querySelector('.primary').hidden=!!t&&demo;$('#entry').closest('dialog').showModal()}
-$('#cancel').onclick=()=>$('#entry').closest('dialog').close();$('#entry').onsubmit=e=>{e.preventDefault();if(demo&&editing)return;let t=Object.fromEntries(new FormData(e.target));t.pnl=Number(t.pnl);t.id=editing||crypto.randomUUID();let next=saved.filter(x=>x.id!==t.id).concat(t);try{localStorage.setItem(key,JSON.stringify(next))}catch{alert('Browser storage is full or unavailable. Your entry is still open.');return}saved=next;demo=false;account='';$('#entry').closest('dialog').close();draw()};draw();
+let attachments=null, saving=false, initialTrade=null;
+function form(t){initialTrade=t?JSON.stringify(t):null;editing=t?.id;const f=$('#entry');let defs=[['date','Close date','date'],['symbol','Market','text'],['direction','Direction',['Long','Short']],['account','Account','text'],['session','Session',['London','New York','Asia','Other']],['setup','Setup','text'],['pnl','Realized net P&L (USD)','number'],['entry','Entry price (optional)','number'],['riskUsd','Initial risk in USD (optional)','number'],['stop','Stop price (optional)','number'],['target','Target price (optional)','number'],['mistake','Mistake tag (optional)','text']];f.querySelector('.fields').innerHTML=defs.map(([n,l,type])=>'<label>'+l+(Array.isArray(type)?'<select name="'+n+'">'+type.map(v=>'<option>'+v+'</option>').join('')+'</select>':'<input name="'+n+'" type="'+type+'" '+(n==='pnl'?'step=".01" ':n==='riskUsd'?'step=".01" min=".01" ':type==='number'?'step="any" min="0" ':'')+(['mistake','riskUsd','entry','stop','target'].includes(n)?'':'required')+'>')+'</label>').join('');for(const [n] of defs)if(t)f.elements[n].value=t[n]??'';if(!t)f.elements.date.value=new Date().toISOString().slice(0,10);f.elements.notes.value=t?.notes||'';f.querySelector('.primary').hidden=!!t&&demo;attachments?.dispose();attachments=mountScreenshots(f,t?.screenshots,!!t&&demo);$('#entry').closest('dialog').showModal()}
+const entryDialog=$('#entry').closest('dialog');
+entryDialog.addEventListener('close',()=>{attachments?.dispose();attachments=null});
+entryDialog.addEventListener('cancel',e=>{if(saving)e.preventDefault()});
+$('#cancel').onclick=()=>{if(!saving)entryDialog.close()};
+$('#entry').onsubmit=async e=>{
+  e.preventDefault();
+  if((demo&&editing)||saving)return;
+  const entryForm=e.target;
+  const current=Object.fromEntries(new FormData(entryForm));
+  current.pnl=Number(current.pnl);
+  current.id=editing||crypto.randomUUID();
+  saving=true;
+  entryForm.inert=true;
+  try{
+    const commit=async screenshots=>{
+      const write=()=>{
+        const latest=JSON.parse(localStorage.getItem(key)||'[]');
+        const previous=latest.find(row=>row.id===current.id);
+        if(editing && JSON.stringify(previous)!==initialTrade)throw new Error('This trade changed in another tab. Reopen the latest version before saving.');
+        const next=latest.filter(row=>row.id!==current.id).concat({...previous,...current,screenshots});
+        try{localStorage.setItem(key,JSON.stringify(next))}
+        catch{throw new Error('Journal storage is full or unavailable. Your entry is still open.')}
+        saved=next;
+      };
+      if(navigator.locks)await navigator.locks.request(key,write);
+      else write();
+    };
+    await attachments.save(commit);
+    demo=false;account='';entryDialog.close();draw();
+  }catch(error){alert(error.message||'Could not save the trade. Your entry is still open.')}
+  finally{saving=false;entryForm.inert=false}
+};
+draw();
 $('#today').textContent=new Intl.DateTimeFormat('en-ZA',{timeZone:'Africa/Johannesburg',weekday:'short',day:'numeric',month:'long',year:'numeric'}).format(new Date());
